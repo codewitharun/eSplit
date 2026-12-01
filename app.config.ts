@@ -15,18 +15,28 @@ const VERSION_CODE = process.env.VERSION_CODE
   ? parseInt(process.env.VERSION_CODE, 10)
   : BUILD_NUMBER + 11;
 
-const FONTS = [
-  "JetBrainsMono-Medium",
-  "Manrope-Bold",
-  "Manrope-ExtraBold",
-  "Manrope-Medium",
-  "Manrope-Regular",
-  "Manrope-SemiBold",
-  "Sora-Bold",
-  "Sora-ExtraBold",
-  "Sora-Regular",
-  "Sora-SemiBold",
-].map((f) => `./src/assets/fonts/${f}.ttf`);
+// Each face is used by its exact name (fontFamily: "Sora-Bold", see src/utils/fonts.tsx), usually
+// together with a fontWeight ("700").
+const FACES: [name: string, weight: number][] = [
+  ["JetBrainsMono-Medium", 500],
+  ["Manrope-Regular", 400],
+  ["Manrope-Medium", 500],
+  ["Manrope-SemiBold", 600],
+  ["Manrope-Bold", 700],
+  ["Manrope-ExtraBold", 800],
+  ["Sora-Regular", 400],
+  ["Sora-SemiBold", 600],
+  ["Sora-Bold", 700],
+  ["Sora-ExtraBold", 800],
+];
+const fontPath = (f: string) => `./src/assets/fonts/${f}.ttf`;
+// iOS finds the face by its PostScript name, whatever the weight.
+const FONTS = FACES.map(([f]) => fontPath(f));
+// Android needs each face registered as a font family with its real weight. As plain asset files,
+// fontWeight "700"/"800" made React Native look for "Sora-Bold_bold.ttf", not find it, and fall
+// back to the phone's system font: every bold Sora/Manrope text showed in the system font (a
+// handwritten font on phones where the user picked one).
+const ANDROID_FONTS = FACES.map(([f, weight]) => ({ fontFamily: f, fontDefinitions: [{ path: fontPath(f), weight }] }));
 
 const BG = "#0A0F1C";
 // Single source of truth: package.json version is also what App.tsx writes
@@ -195,7 +205,7 @@ const config: { expo: ExpoConfig } = {
           },
         },
       ],
-      ["expo-font", { fonts: FONTS }],
+      ["expo-font", { ios: { fonts: FONTS }, android: { fonts: ANDROID_FONTS } }],
       [
         "expo-splash-screen",
         {
