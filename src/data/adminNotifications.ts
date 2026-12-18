@@ -24,6 +24,11 @@ export interface AdminNotification {
   createdAt: string; // ISO timestamp, converted from Firestore's Timestamp
 }
 
+// Messages are shown for 7 days. The backend deletes older ones daily
+// (esplit-backend /cron/cleanup-notifications); hiding them here too means
+// they disappear on time even before that job has run.
+const SHOW_DAYS = 7;
+
 function toIso(value: Timestamp | undefined): string {
   return value ? value.toDate().toISOString() : new Date(0).toISOString();
 }
@@ -39,19 +44,27 @@ export function subscribeAdminNotifications(
       orderBy('createdAt', 'desc'),
       limit(50),
     ),
-      snap =>
+      snap => {
+        const since = Date.now() - SHOW_DAYS * 86_400_000;
         onChange(
-          snap.docs.map(d => {
-            const data = d.data();
-            return {
-              id: d.id,
-              title: data.title,
-              body: data.body,
-              type: data.type || 'admin',
-              createdAt: toIso(data.createdAt),
-            } as AdminNotification;
-          }),
-        ),
+          snap.docs
+            .map(d => {
+              const data = d.data();
+              return {
+                id: d.id,
+                title: data.title,
+                body: data.body,
+                type: data.type || 'admin',
+                createdAt: toIso(data.createdAt),
+              } as AdminNotification;
+            })
+            // a just-sent message has no server time yet (epoch): keep it
+            .filter(n => {
+              const t = Date.parse(n.createdAt);
+              return t === 0 || t >= since;
+            }),
+        );
+      },
     err => onError?.(err as unknown as Error),
   );
 }

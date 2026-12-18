@@ -59,6 +59,7 @@ Docs: https://docs.expo.dev/eas/index.md
 - Ship flow: new branch from `origin/main` -> PR -> merge. **A merge to `main` deploys to production.** Never push straight to `main`.
 - `git add` exact files, never `-A`. Never commit `.env*`, keys, keystores, service-account JSONs or `.env.example`.
 - New native packages need a store build; they can't ship as an OTA update.
+- **Bump the version on every Play release** (`"version"` in `package.json`, the only place it lives). Small fix → patch (2.5.0 → 2.5.1); new feature → minor (2.5.x → 2.6.0). The force-update gate (`src/services/appConfig.ts`) compares this version with `minSupportedVersion` / `latestVersion` in Firestore, so builds that share a version (33–36 were all 2.5.0) can't be told apart and can't be force-updated. Do the bump in the same PR as the change, and say which bump in the PR.
 - No real UPI IDs, names or emails of friends in screenshots or marketing: dummy data only.
 - Public framing: these are hobby apps under the brand **Techtiten** (spelled that way on purpose). Never call them freelance work.
 <!-- END:arun-agent-rules -->

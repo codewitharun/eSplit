@@ -35,6 +35,7 @@ import {
   SplitType,
 } from '../services/ledger/types';
 import Toast from '../services/toast';
+import {noteHappyMoment} from '../services/reviewPrompt';
 import {BodyFont, DisplayFont, moderateScale} from '../utils/fonts';
 import theme from '../utils/theme';
 import GeniePanel, {GenieOrigin} from './GeniePanel';
@@ -548,6 +549,7 @@ const AddExpenseModal: React.FC<Props> = ({
           splitParams: buildSplitParams(),
         });
         Toast.show({type: 'success', text1: 'Expense added'});
+        noteHappyMoment();
       }
       reset();
       onClose();

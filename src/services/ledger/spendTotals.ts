@@ -1,6 +1,6 @@
 // src/services/ledger/spendTotals.ts
 // Pure currency-bucketed spend math, shared between the existing group
-// ledger and the new Personal Expense feature (see PERSONAL_EXPENSE_PLAN.md
+// ledger and the new Personal Expense feature (see the personal-expense design
 // section 4). Kept dependency-free (no Firestore) so it's unit-testable the
 // same way splitEngine.ts and debtSimplifier.ts already are.
 //

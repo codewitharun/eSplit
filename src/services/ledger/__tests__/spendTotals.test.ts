@@ -78,7 +78,7 @@ describe('mergeCurrencyTotals', () => {
     });
   });
 
-  // Explicit zero-risk regression check (PERSONAL_EXPENSE_PLAN.md section
+  // Explicit zero-risk regression check (personal-expense design, section
   // 3): a user who has never touched the Personal Expense feature has an
   // empty personalExpenses collection, so personalSpendByCurrency is {}.
   // Merging that empty map into the existing group-share total must be a

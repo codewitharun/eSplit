@@ -1,4 +1,5 @@
-What's new in EzySplit 2.5
+What's new in EzySplit 2.6
 
-• EzySplit has a new home: ezysplit.techtiten.com. Invite links and QR codes now use the new address (old links keep working for now)
+• Added someone as a guest before they joined? When they join, EzySplit asks if they're the same person and moves the guest's expenses to their account. You can also merge a guest from Group settings, and undo it.
+• Two people with the same name in a group are now easy to tell apart ("Arun 1", "Arun 2", "Arun (guest)")
 • Fixes and performance improvements

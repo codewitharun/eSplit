@@ -38,7 +38,7 @@ if (variantArg === 'dev') {
       ? 'firebase/dev/google-services.json'
       : 'firebase/dev/GoogleService-Info.plist';
   if (!fs.existsSync(path.join(root, file))) {
-    console.error(`\n✖ Missing ${file} - download it from the DEV Firebase project first (see MIGRATION.md).\n`);
+    console.error(`\n✖ Missing ${file} - download it from the DEV Firebase project (ezysplit-dev) first.\n`);
     process.exit(1);
   }
 }

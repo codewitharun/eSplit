@@ -56,6 +56,7 @@ import {
 import {Routes, FLOATING_ACTIONS_CLEARANCE} from '../../navigator/constants';
 import {useExpenseState} from '../../store/useExpenseStore';
 import {haptics} from '../../utils/haptics';
+import {noteHappyMoment} from '../../services/reviewPrompt';
 import {useCollapseFabsOnScroll} from '../../hooks/useCollapseFabsOnScroll';
 import theme from '../../utils/theme';
 import {BodyFont, DisplayFont, moderateScale} from '../../utils/fonts';
@@ -228,6 +229,7 @@ const BalancesScreen: React.FC = () => {
       });
       haptics.success();
       Toast.show({type: 'success', text1: 'Settlement recorded'});
+      noteHappyMoment();
     } catch (error: any) {
       Toast.show({
         type: 'error',

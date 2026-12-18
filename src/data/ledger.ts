@@ -30,6 +30,7 @@ import {db} from './firebase';
 import {listenDoc, listenQuery} from './realtime';
 import {computeSplits, validateSplitInput} from '../services/ledger/splitEngine';
 import {stripUndefined} from '../services/ledger/firestoreUtils';
+import {applyGuestMerges, withLabels} from '../services/ledger/guestMerge';
 import {sendPushNotification} from '../services/notifications';
 import {formatMoney} from '../services/ledger/currency';
 import {
@@ -289,6 +290,9 @@ export async function joinGroup(
 export async function approveJoinRequest(
   groupId: string,
   requesterUid: string,
+  // 2.6.0: the admin confirmed this newcomer is the same person as an
+  // existing guest - fold that guest into them right after approving.
+  opts?: {mergeGuestUid?: string; byUid?: string},
 ): Promise<void> {
   const groupRef = groupDoc(groupId);
   const requestRef = doc(collection(groupRef, 'joinRequests'), requesterUid);
@@ -336,6 +340,10 @@ export async function approveJoinRequest(
   );
 
   await updateDoc(requestRef, {status: 'approved', respondedAt: nowIso()});
+
+  if (opts?.mergeGuestUid) {
+    await mergeGuestIntoMember(groupId, opts.mergeGuestUid, requesterUid, opts.byUid || '');
+  }
 
   // Deliberately not awaited - see the same note on addExpense() above.
   (async () => {
@@ -477,7 +485,7 @@ export async function getGroupSnapshot(
     read(sub(groupId, 'expenses')),
     read(sub(groupId, 'settlements')),
   ]);
-  return {
+  const raw = {
     members: membersSnap.docs.map(d => d.data() as GroupMember),
     expenses: expensesSnap.docs.map(d => ({
       ...(d.data() as Expense),
@@ -488,6 +496,9 @@ export async function getGroupSnapshot(
       id: d.id,
     })),
   };
+  // merged guests count as their real member; same names get told apart
+  const merged = applyGuestMerges(raw);
+  return {...merged, members: withLabels(merged.members)};
 }
 
 export function subscribeGroup(
@@ -501,6 +512,13 @@ export function subscribeGroup(
     snap => onChange(snap.exists() ? (snap.data() as Group) : null),
     () => onChange(null),
   );
+}
+
+// One-off read of a group's members (the Notifications screen's approve
+// button uses it for the "is this your guest?" check, 2.6.0).
+export async function getGroupMembers(groupId: string): Promise<GroupMember[]> {
+  const snap = await getDocs(sub(groupId, 'members'));
+  return snap.docs.map(d => d.data() as GroupMember);
 }
 
 export function subscribeGroupMembers(
@@ -976,6 +994,50 @@ export async function addGuestMember(
   };
   await setDoc(doc(db(), 'groups', groupId, 'members', member.uid), member);
   return member;
+}
+
+// 2.6.0: "this guest IS that member". Additive only: the guest's own
+// member doc gets mergedInto/mergedAt/mergedBy + active: false; not a
+// single expense or settlement doc is rewritten - every read folds the
+// guest's uid into the member in memory (services/ledger/guestMerge.ts).
+// Undo with unmergeGuest().
+export async function mergeGuestIntoMember(
+  groupId: string,
+  guestUid: string,
+  memberUid: string,
+  byUid: string,
+): Promise<void> {
+  if (!guestUid.startsWith(GUEST_ID_PREFIX)) {
+    throw new Error('Only a guest can be merged into a member.');
+  }
+  if (guestUid === memberUid || memberUid.startsWith(GUEST_ID_PREFIX)) {
+    throw new Error('Pick a member who has joined with an account.');
+  }
+  const memberSnap = await getDoc(doc(db(), 'groups', groupId, 'members', memberUid));
+  if (!memberSnap.exists() || (memberSnap.data() as GroupMember).active === false) {
+    throw new Error('That member is not in this group any more.');
+  }
+  await updateDoc(doc(db(), 'groups', groupId, 'members', guestUid), {
+    active: false,
+    leftAt: nowIso(),
+    mergedInto: memberUid,
+    mergedAt: nowIso(),
+    mergedBy: byUid,
+  });
+}
+
+// Undo a merge: the guest is back as their own person with their own balance.
+export async function unmergeGuest(groupId: string, guestUid: string): Promise<void> {
+  if (!guestUid.startsWith(GUEST_ID_PREFIX)) {
+    throw new Error('unmergeGuest() called with a non-guest id.');
+  }
+  await updateDoc(doc(db(), 'groups', groupId, 'members', guestUid), {
+    active: true,
+    leftAt: deleteField(),
+    mergedInto: deleteField(),
+    mergedAt: deleteField(),
+    mergedBy: deleteField(),
+  });
 }
 
 // Mirrors leaveGroup()'s "deactivate, don't delete" approach (so a
