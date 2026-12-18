@@ -53,6 +53,14 @@ export interface GroupMember {
   // account to tie). They still fully participate in the split/ledger
   // math below, which only ever treats uids as opaque strings.
   isGuest?: boolean;
+  // OPTIONAL, 2.6.0 guest merge (see services/ledger/guestMerge.ts): set on a
+  // GUEST's doc when an admin confirms that a member who joined later is the
+  // same person. The guest also gets active: false. Reads fold this uid into
+  // `mergedInto` in memory; no expense/settlement doc is rewritten. Older
+  // versions ignore the field and show the guest as a former member.
+  mergedInto?: string;
+  mergedAt?: string; // ISO timestamp
+  mergedBy?: string; // uid of the admin who merged
 }
 
 // 'group' (the default) is a normal shared group; 'personal' is a

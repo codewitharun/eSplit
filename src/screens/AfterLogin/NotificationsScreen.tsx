@@ -28,9 +28,12 @@ import {useAnnouncements} from '../../hooks/useAnnouncements';
 import {useAdminNotifications} from '../../hooks/useAdminNotifications';
 import {
   approveJoinRequest,
+  getGroupMembers,
   declineJoinRequest,
 } from '../../data/ledger';
 import {haptics} from '../../utils/haptics';
+import {currentUser} from '../../data/firebase';
+import {askSameAsGuest} from '../../services/guestMergePrompt';
 import {openGroupJoinRequests} from '../../services/notificationNavigation';
 import {BodyFont, DisplayFont, moderateScale} from '../../utils/fonts';
 import theme from '../../utils/theme';
@@ -92,14 +95,25 @@ const NotificationsScreen: React.FC = () => {
     if (respondingKey) {
       return;
     }
+    // 2.6.0: a guest with the same name in that group? Ask if it's the same person.
+    const members = await getGroupMembers(request.groupId).catch(() => []);
+    const answer = await askSameAsGuest(request.displayName, members);
+    if (answer === 'cancel') {
+      return;
+    }
     setRespondingKey(key);
     try {
-      await approveJoinRequest(request.groupId, request.uid);
+      await approveJoinRequest(request.groupId, request.uid, {
+        mergeGuestUid: answer.merge ?? undefined,
+        byUid: currentUser()?.uid,
+      });
       haptics.success();
       Toast.show({
         type: 'success',
         text1: 'Member approved',
-        text2: `${request.displayName} can now see "${request.groupName}".`,
+        text2: answer.merge
+          ? `Their guest expenses in "${request.groupName}" now show under ${request.displayName}.`
+          : `${request.displayName} can now see "${request.groupName}".`,
       });
     } catch (error: any) {
       showRequestError('approve', error);

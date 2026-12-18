@@ -51,8 +51,10 @@ import {
   declineJoinRequest,
   deleteGroup,
   leaveGroup,
+  mergeGuestIntoMember,
   pickNextAdmin,
   removeGuestMember,
+  unmergeGuest,
   renameGroup,
   setGroupLocked,
 } from '../../data/ledger';
@@ -73,6 +75,7 @@ import {
 } from '../../utils/fonts';
 import {currentUser} from '../../data/firebase';
 import {timeAgo} from '../../utils/timeAgo';
+import {askSameAsGuest} from '../../services/guestMergePrompt';
 
 const GroupSettingsScreen: React.FC = () => {
   const navigation = useNavigation<any>();
@@ -364,15 +367,27 @@ const GroupSettingsScreen: React.FC = () => {
     navigation.getParent()?.navigate('Group-Check', undefined, {pop: true});
   };
 
-  const handleApproveRequest = async (requesterUid: string) => {
+  const handleApproveRequest = async (requesterUid: string, requesterName: string) => {
     if (!groupKey || respondingUid) {
+      return;
+    }
+    // 2.6.0: a guest with the same name? Ask if it's the same person first.
+    const answer = await askSameAsGuest(requesterName, ledger.members);
+    if (answer === 'cancel') {
       return;
     }
     setRespondingUid(requesterUid);
     try {
-      await approveJoinRequest(groupKey, requesterUid);
+      await approveJoinRequest(groupKey, requesterUid, {
+        mergeGuestUid: answer.merge ?? undefined,
+        byUid: user?.uid,
+      });
       haptics.success();
-      Toast.show({type: 'success', text1: 'Member approved'});
+      Toast.show({
+        type: 'success',
+        text1: 'Member approved',
+        text2: answer.merge ? `Their guest expenses now show under ${requesterName}.` : undefined,
+      });
     } catch (error: any) {
       Toast.show({
         type: 'error',
@@ -533,6 +548,77 @@ const GroupSettingsScreen: React.FC = () => {
     );
   };
 
+  // 2.6.0: "this guest is actually <member>" - for when someone joined
+  // before the name check existed, or the names don't look alike.
+  const handleMergeGuest = (guestUid: string, guestName: string) => {
+    if (!groupKey) {
+      return;
+    }
+    const realMembers = ledger.members.filter(m => !m.isGuest);
+    if (!realMembers.length) {
+      Toast.show({type: 'info', text1: 'Nobody to merge into yet', text2: 'Once they join with an account, merge the guest into them.'});
+      return;
+    }
+    const merge = (member: {uid: string; displayName: string}) =>
+      AppAlert.alert(
+        `Merge "${guestName}" into ${member.uid === user?.uid ? 'you' : member.displayName}?`,
+        `${guestName}'s expenses, splits and payments will count as ${member.uid === user?.uid ? 'yours' : member.displayName + "'s"}, and the guest disappears from the list. Nothing is deleted: you can undo it below.`,
+        [
+          {text: 'Cancel', style: 'cancel'},
+          {
+            text: 'Merge',
+            onPress: async () => {
+              setRemovingGuestUid(guestUid);
+              try {
+                await mergeGuestIntoMember(groupKey, guestUid, member.uid, user?.uid || '');
+                haptics.success();
+                Toast.show({type: 'success', text1: 'Merged', text2: `${guestName} now shows as ${member.displayName}.`});
+              } catch (error: any) {
+                Toast.show({type: 'error', text1: 'Could not merge', text2: error?.message});
+              } finally {
+                setRemovingGuestUid(null);
+              }
+            },
+          },
+        ],
+      );
+    AppAlert.alert(
+      `Who is "${guestName}"?`,
+      'Pick the member who is the same person as this guest.',
+      [
+        ...realMembers.slice(0, 6).map(m => ({
+          text: m.uid === user?.uid ? 'You' : m.displayName,
+          onPress: () => setTimeout(() => merge(m), 50),
+        })),
+        {text: 'Cancel', style: 'cancel' as const},
+      ],
+    );
+  };
+
+  const handleUnmergeGuest = (guestUid: string, guestName: string) => {
+    if (!groupKey) {
+      return;
+    }
+    AppAlert.alert(
+      `Undo merge of "${guestName}"?`,
+      `${guestName} comes back as a separate guest with their own expenses and balance.`,
+      [
+        {text: 'Cancel', style: 'cancel'},
+        {
+          text: 'Undo merge',
+          onPress: async () => {
+            try {
+              await unmergeGuest(groupKey, guestUid);
+              Toast.show({type: 'success', text1: 'Merge undone'});
+            } catch (error: any) {
+              Toast.show({type: 'error', text1: 'Could not undo', text2: error?.message});
+            }
+          },
+        },
+      ],
+    );
+  };
+
   const deleteConfirmMatches =
     deleteConfirmText.trim() === (ledger.group?.name || '').trim() &&
     deleteConfirmText.trim().length > 0;
@@ -613,7 +699,7 @@ const GroupSettingsScreen: React.FC = () => {
                     </TouchableOpacity>
                     <TouchableOpacity
                       style={styles.requestApproveBtn}
-                      onPress={() => handleApproveRequest(r.uid)}
+                      onPress={() => handleApproveRequest(r.uid, r.displayName)}
                       disabled={!!respondingUid}>
                       <Text style={styles.requestApproveText}>
                         {respondingUid === r.uid ? 'Approving…' : 'Approve'}
@@ -819,6 +905,14 @@ const GroupSettingsScreen: React.FC = () => {
                         <TouchableOpacity
                           hitSlop={{top: 8, bottom: 8, left: 8, right: 8}}
                           disabled={removingGuestUid === m.uid}
+                          onPress={() => handleMergeGuest(m.uid, m.displayName)}>
+                          <Text style={styles.mergeGuestText}>Merge</Text>
+                        </TouchableOpacity>
+                      )}
+                      {isGroupAdmin && (
+                        <TouchableOpacity
+                          hitSlop={{top: 8, bottom: 8, left: 8, right: 8}}
+                          disabled={removingGuestUid === m.uid}
                           onPress={() =>
                             handleRemoveGuest(m.uid, m.displayName)
                           }>
@@ -832,6 +926,23 @@ const GroupSettingsScreen: React.FC = () => {
                     </View>
                   </View>
                 ))}
+              {ledger.mergedGuests.map(g => (
+                <View key={g.uid} style={styles.memberRow}>
+                  <View style={styles.memberLeft}>
+                    <MemberAvatar id={g.uid} name={g.displayName} size={30} />
+                    <Text style={styles.mergedGuestText} numberOfLines={1}>
+                      {g.displayName} → {g.mergedInto === user?.uid ? 'you' : ledger.memberName(g.mergedInto || '')}
+                    </Text>
+                  </View>
+                  {isGroupAdmin && (
+                    <TouchableOpacity
+                      hitSlop={{top: 8, bottom: 8, left: 8, right: 8}}
+                      onPress={() => handleUnmergeGuest(g.uid, g.displayName)}>
+                      <Text style={styles.mergeGuestText}>Undo</Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
+              ))}
               {isGroupAdmin && (
                 <TouchableOpacity
                   style={styles.actionRow}
@@ -1346,6 +1457,19 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     borderBottomWidth: 1,
     borderBottomColor: theme.color.border,
+  },
+  mergeGuestText: {
+    color: theme.color.teal,
+    fontFamily: BodyFont.semibold,
+    fontSize: moderateScale(12.5),
+    fontWeight: '600',
+    marginRight: moderateScale(12),
+  },
+  mergedGuestText: {
+    color: theme.color.inkFaint,
+    fontFamily: BodyFont.regular,
+    fontSize: moderateScale(13),
+    flexShrink: 1,
   },
   memberName: {
     color: theme.color.ink,

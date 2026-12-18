@@ -25,6 +25,7 @@ import {
   Settlement,
   SimplifiedTransfer,
 } from '../services/ledger/types';
+import {applyGuestMerges, memberLabels, withLabels} from '../services/ledger/guestMerge';
 
 export interface GroupLedger {
   loading: boolean;
@@ -35,6 +36,8 @@ export interface GroupLedger {
   // only ever see current members, while the UI can still surface who's
   // gone (see Activity's "N people, M left").
   pastMembers: GroupMember[];
+  // 2.6.0: guests folded into a member (shown with an Undo in settings)
+  mergedGuests: GroupMember[];
   expenses: Expense[];
   settlements: Settlement[];
   // Expenses deleted by app versions that log deletions (newest first).
@@ -50,10 +53,25 @@ export function useGroupLedger(groupId: string | null): GroupLedger {
   // Raw subcollection contents - both current and departed members, since
   // memberName() needs to resolve names for both (an old expense can still
   // be `paidBy` someone who's since left).
-  const [allMembers, setAllMembers] = useState<GroupMember[]>([]);
-  const [expenses, setExpenses] = useState<Expense[]>([]);
-  const [settlements, setSettlements] = useState<Settlement[]>([]);
-  const [deletedExpenses, setDeletedExpenses] = useState<DeletedExpense[]>([]);
+  const [rawMembers, setAllMembers] = useState<GroupMember[]>([]);
+  const [rawExpenses, setExpenses] = useState<Expense[]>([]);
+  const [rawSettlements, setSettlements] = useState<Settlement[]>([]);
+  const [rawDeleted, setDeletedExpenses] = useState<DeletedExpense[]>([]);
+  // 2.6.0: guests merged into a member count as that member everywhere
+  // (in memory only - see services/ledger/guestMerge.ts), and members who
+  // share a name get told apart ("Arun Kumar 1/2", "Arun (guest)").
+  const {expenses, settlements, deletedExpenses} = useMemo(
+    () =>
+      applyGuestMerges({
+        members: rawMembers,
+        expenses: rawExpenses,
+        settlements: rawSettlements,
+        deletedExpenses: rawDeleted,
+      }),
+    [rawMembers, rawExpenses, rawSettlements, rawDeleted],
+  );
+  const allMembers = useMemo(() => withLabels(rawMembers), [rawMembers]);
+  const labels = useMemo(() => memberLabels(rawMembers), [rawMembers]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -88,9 +106,11 @@ export function useGroupLedger(groupId: string | null): GroupLedger {
     [allMembers],
   );
   const pastMembers = useMemo(
-    () => allMembers.filter(m => m.active === false),
+    () => allMembers.filter(m => m.active === false && !m.mergedInto), // merged guests didn't "leave"
     [allMembers],
   );
+
+  const mergedGuests = useMemo(() => rawMembers.filter(m => m.mergedInto), [rawMembers]);
 
   const memberIds = useMemo(() => members.map(m => m.uid), [members]);
 
@@ -129,13 +149,14 @@ export function useGroupLedger(groupId: string | null): GroupLedger {
   );
 
   const memberName = (uid: string) =>
-    allMembers.find(m => m.uid === uid)?.displayName || 'Someone';
+    labels[uid] || allMembers.find(m => m.uid === uid)?.displayName || 'Someone';
 
   return {
     loading,
     group,
     members,
     pastMembers,
+    mergedGuests,
     expenses,
     settlements,
     deletedExpenses,

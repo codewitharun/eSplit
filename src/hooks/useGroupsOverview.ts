@@ -28,7 +28,7 @@
 // instead of assuming the top-level numbers cover everything.
 //
 // `myGroupSpendByCurrency` (added for the Personal Expense feature, see
-// PERSONAL_EXPENSE_PLAN.md section 4) is purely additive: it rides along
+// the personal-expense design) is purely additive: it rides along
 // on the exact same getGroupSnapshot() fetch this hook already does for
 // net balances, so it costs no extra read. Every field that existed
 // before it keeps the same meaning and the same value it always had.
